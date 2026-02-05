@@ -1,10 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Send, Bot, User, MessageSquare, X, Move, Loader } from 'lucide-react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from '../../../../lib/supabaseClient';
 
-const CHATBOT_API_URL = '/api/chatbot/query';
-const SMART_BUTTONS_URL = 'http://localhost:8000/api/chatbot/context-buttons';
+// Get chatbot API URL from environment variable
+const CHATBOT_BASE_URL = import.meta.env.VITE_CHATBOT_API_URL || 'http://localhost:8035';
+const CHATBOT_API_URL = `${CHATBOT_BASE_URL}/slm/chat`;
+const SMART_BUTTONS_URL = `${CHATBOT_BASE_URL}/api/chatbot/context-buttons`;
 
 const Chatbot = () => {
     const [isOpen, setIsOpen] = useState(false);
@@ -28,6 +30,7 @@ const Chatbot = () => {
 
     // Get current page context
     const location = useLocation();
+    const navigate = useNavigate();
 
 
     // Fetch user profile on mount
@@ -109,7 +112,7 @@ const Chatbot = () => {
             const projectId = projectMatch ? projectMatch[1] : null;
 
             // Send query to AI Gateway with RAG
-            const response = await fetch(CHATBOT_API_URL, {
+            const response = await fetch(`${CHATBOT_BASE_URL}/slm/chat`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -125,13 +128,51 @@ const Chatbot = () => {
                         role: userProfile?.role || 'executive',
                         user_id: userProfile?.id || 'guest',
                         org_id: userProfile?.org_id,
-                        project_id: projectId
+                        project_id: projectId,
+                        app_name: 'talentops'
                     },
                     tagged_doc: taggedDoc ? { document_id: taggedDoc } : null
                 })
             });
 
             const data = await response.json();
+
+            // ✨ Handle auto-navigation to modules ✨
+            if (data.action === 'navigate_to_module') {
+                console.log('🚀 Chatbot: Navigation triggered!', data);
+
+                setMessages(prev => [...prev, {
+                    role: 'ai',
+                    text: data.response || 'Redirecting you...'
+                }]);
+
+                // Check if user is already on the target page (Rule 4)
+                if (data.data && data.data.already_here) {
+                    console.log('📍 Chatbot: User is already on the target page. No navigation needed.');
+                    setIsLoading(false);
+                    return;
+                }
+
+                setTimeout(() => {
+                    if (data.data && data.data.route) {
+                        const targetRoute = data.data.route;
+                        console.log(`🚀 Chatbot: Navigating to [${targetRoute}]`);
+
+                        try {
+                            navigate(targetRoute);
+                            setIsOpen(false);
+                            console.log('✅ Chatbot: Navigation called successfully.');
+                        } catch (navError) {
+                            console.error('❌ Chatbot: Navigation Hook Error:', navError);
+                        }
+                    } else {
+                        console.warn('⚠️ Chatbot: No route found in navigation data.');
+                    }
+                }, 1000);
+
+                setIsLoading(false);
+                return;
+            }
 
             // Handle RAG response
             // Handle RAG response
